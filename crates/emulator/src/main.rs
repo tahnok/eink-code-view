@@ -42,6 +42,7 @@ use plato_core::png;
 use codeview::views::home::Home;
 use codeview::app::{self, Store, Transition};
 use codeview::nav::NavEvent;
+use codeview::views::input::{open_url_prompt, close_url_prompt, normalize_repo_url};
 use codeview::APP_NAME;
 
 const DEFAULT_ROTATION: i8 = 1;
@@ -434,6 +435,23 @@ fn main() -> Result<(), Error> {
                         rq.add(RenderData::new(view.id(), *view.rect(), UpdateMode::Full));
                     }
                 },
+                Event::Show(ViewId::AddressBar) => {
+                    open_url_prompt(view.as_mut(), &mut rq, &mut context);
+                },
+                Event::Close(ViewId::AddressBar) => {
+                    close_url_prompt(view.as_mut(), &mut rq, &mut context);
+                },
+                Event::Submit(ViewId::AddressBarInput, ref text) => {
+                    context.record_input(text, ViewId::AddressBarInput);
+                    close_url_prompt(view.as_mut(), &mut rq, &mut context);
+                    match normalize_repo_url(text) {
+                        Some(url) => { nav_tx.send(NavEvent::AddRepo(url)).ok(); },
+                        None => {
+                            nav_tx.send(NavEvent::Notify(
+                                "Enter an https:// URL or owner/repo".to_string())).ok();
+                        },
+                    }
+                },
                 Event::Show(ViewId::Frontlight) => {
                     if !context.settings.frontlight {
                         context.set_frontlight(true);
@@ -548,6 +566,12 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Transition::Notify(message) => {
+                    // The repository list may have changed underneath the
+                    // home screen (added, cloned, or removed).
+                    if let Some(home) = view.downcast_mut::<Home>() {
+                        home.update_entries(store.config.repos.clone(),
+                                            store.cloned_flags(), &mut rq);
+                    }
                     let notif = Notification::new(message, &tx, &mut rq, &mut context);
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },

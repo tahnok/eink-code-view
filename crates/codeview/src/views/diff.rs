@@ -17,6 +17,8 @@ use plato_core::{pt, rect};
 use crate::git::{FileDiff, DiffLine, LineKind};
 use crate::git::diff::side_by_side_rows;
 use super::bars::{self, boxed};
+use super::file::draw_code_text;
+use super::highlight::{Highlighter, Span};
 use super::textpage::{CodeGrid, code_style, wrap_line, DEFAULT_FONT_SIZE_INDEX, CODE_FONT_SIZES};
 
 /// Columns left blank at the end of each side-by-side column.
@@ -49,7 +51,7 @@ impl DiffMode {
 enum Row {
     Header(String),
     /// Unified: one line across the full width.
-    Single { kind: LineKind, number: Option<u32>, text: String, indent: usize, is_first: bool },
+    Single(Cell),
     /// Side by side: the old line on the left, the new one on the right.
     Pair {
         left: Option<Cell>,
@@ -64,6 +66,10 @@ struct Cell {
     text: String,
     indent: usize,
     is_first: bool,
+    /// Where this cell starts within its logical line, for highlighting.
+    char_offset: usize,
+    /// Highlight spans of the whole logical line this cell came from.
+    spans: Vec<Span>,
 }
 
 pub struct DiffView {
@@ -122,9 +128,13 @@ impl DiffView {
         let grid = CodeGrid::new(content, fonts, self.size_index);
         self.gutter = self.compute_gutter();
 
+        // Built once per layout: finding a syntax scans the syntax set, which
+        // is far too costly to repeat per line.
+        let mut highlighter = Highlighter::for_path(&self.diff.path);
+
         self.rows = match self.mode {
-            DiffMode::Unified => self.unified_rows(grid.columns),
-            DiffMode::SideBySide => self.side_by_side_rows(grid.columns),
+            DiffMode::Unified => self.unified_rows(grid.columns, &mut highlighter),
+            DiffMode::SideBySide => self.side_by_side_rows(grid.columns, &mut highlighter),
         };
 
         self.pages = super::textpage::paginate_len(self.rows.len(), grid.rows);
@@ -132,7 +142,7 @@ impl DiffView {
     }
 
     /// Unified: sign column, line number, then the text.
-    fn unified_rows(&self, columns: usize) -> Vec<Row> {
+    fn unified_rows(&self, columns: usize, highlighter: &mut Option<Highlighter>) -> Vec<Row> {
         // One column for the +/- sign, plus the number gutter.
         let text_columns = columns.saturating_sub(self.gutter + 2).max(1);
         let mut rows = Vec::new();
@@ -141,14 +151,17 @@ impl DiffView {
             rows.push(Row::Header(hunk.header()));
             for line in &hunk.lines {
                 let number = line.new_number.or(line.old_number);
+                let spans = spans_for(highlighter, &line.text);
                 for wrapped in wrap_line(0, &line.text, text_columns) {
-                    rows.push(Row::Single {
+                    rows.push(Row::Single(Cell {
                         kind: line.kind,
                         number,
                         text: wrapped.text,
                         indent: wrapped.indent,
                         is_first: wrapped.is_first,
-                    });
+                        char_offset: wrapped.char_offset,
+                        spans: spans.clone(),
+                    }));
                 }
             }
         }
@@ -157,7 +170,7 @@ impl DiffView {
     }
 
     /// Side by side: two independent columns, wrapped within their own width.
-    fn side_by_side_rows(&self, columns: usize) -> Vec<Row> {
+    fn side_by_side_rows(&self, columns: usize, highlighter: &mut Option<Highlighter>) -> Vec<Row> {
         let column_width = columns / 2;
         // Leave a gap so neither column's text touches the divider or the
         // screen edge.
@@ -167,8 +180,8 @@ impl DiffView {
         for hunk in &self.diff.hunks {
             rows.push(Row::Header(hunk.header()));
             for (left, right) in side_by_side_rows(hunk) {
-                let left_rows = cells(left.as_ref(), text_columns, true);
-                let right_rows = cells(right.as_ref(), text_columns, false);
+                let left_rows = self.cells(left.as_ref(), text_columns, true, highlighter);
+                let right_rows = self.cells(right.as_ref(), text_columns, false, highlighter);
                 // A wrapped line on one side must not shift the other; pad
                 // the shorter side with blanks so the two stay aligned.
                 for index in 0..left_rows.len().max(right_rows.len()) {
@@ -217,6 +230,23 @@ impl DiffView {
         true
     }
 
+    /// Wraps one side of a side-by-side row into cells.
+    fn cells(&self, line: Option<&DiffLine>, text_columns: usize, is_left: bool,
+             highlighter: &mut Option<Highlighter>) -> Vec<Cell> {
+        let Some(line) = line else { return Vec::new() };
+        let number = if is_left { line.old_number } else { line.new_number };
+        let spans = spans_for(highlighter, &line.text);
+        wrap_line(0, &line.text, text_columns).into_iter().map(|wrapped| Cell {
+            kind: line.kind,
+            number,
+            text: wrapped.text,
+            indent: wrapped.indent,
+            is_first: wrapped.is_first,
+            char_offset: wrapped.char_offset,
+            spans: spans.clone(),
+        }).collect()
+    }
+
     fn draw_cell(&self, fb: &mut dyn Framebuffer, fonts: &mut Fonts, grid: &CodeGrid,
                  cell: &Cell, baseline: i32, column_offset: usize, width_columns: usize) {
         let dpi = CURRENT_DEVICE.dpi;
@@ -251,24 +281,29 @@ impl DiffView {
                         pt!(grid.x_for_column(column_offset + self.gutter), baseline));
         }
 
-        let font = font_from_style(fonts, &style, dpi);
-        let plan = font.plan(&cell.text, None, None);
-        font.render(fb, BLACK, &plan,
-                    pt!(grid.x_for_column(column_offset + self.gutter + 2 + cell.indent), baseline));
+        draw_code_text(fb, fonts, grid, style.size, &cell.text, &cell.spans,
+                       cell.char_offset,
+                       column_offset + self.gutter + 2 + cell.indent, baseline);
     }
 }
 
-/// Wraps one side of a side-by-side row into cells.
-fn cells(line: Option<&DiffLine>, text_columns: usize, is_left: bool) -> Vec<Cell> {
-    let Some(line) = line else { return Vec::new() };
-    let number = if is_left { line.old_number } else { line.new_number };
-    wrap_line(0, &line.text, text_columns).into_iter().map(|wrapped| Cell {
-        kind: line.kind,
-        number,
-        text: wrapped.text,
-        indent: wrapped.indent,
-        is_first: wrapped.is_first,
-    }).collect()
+
+
+/// Highlights one diff line in isolation.
+///
+/// A diff is not a contiguous file — hunks skip material, and the two sides
+/// interleave — so the parser cannot carry state across lines the way the
+/// file viewer does. Each line is highlighted on its own, which is right for
+/// ordinary code and only loses fidelity inside multi-line strings and block
+/// comments.
+fn spans_for(highlighter: &mut Option<Highlighter>, text: &str) -> Vec<Span> {
+    match highlighter {
+        Some(highlighter) => {
+            highlighter.reset();
+            highlighter.highlight_line(text)
+        },
+        None => Vec::new(),
+    }
 }
 
 /// Added lines get a light wash, removed ones a slightly darker one, so the
@@ -352,15 +387,8 @@ impl View for DiffView {
                     let plan = font.plan(text, None, None);
                     font.render(fb, GRAY07, &plan, pt!(grid.x_for_column(0), baseline));
                 },
-                Row::Single { kind, number, text, indent, is_first } => {
-                    let cell = Cell {
-                        kind: *kind,
-                        number: *number,
-                        text: text.clone(),
-                        indent: *indent,
-                        is_first: *is_first,
-                    };
-                    self.draw_cell(fb, fonts, &grid, &cell, baseline, 0, grid.columns);
+                Row::Single(cell) => {
+                    self.draw_cell(fb, fonts, &grid, cell, baseline, 0, grid.columns);
                 },
                 Row::Pair { left, right } => {
                     if let Some(cell) = left {

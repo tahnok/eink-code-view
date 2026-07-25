@@ -7,3 +7,5 @@ pub mod screens;
 pub mod repo;
 pub mod file;
 pub mod diff;
+pub mod highlight;
+pub mod input;

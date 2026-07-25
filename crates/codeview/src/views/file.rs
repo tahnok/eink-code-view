@@ -1,7 +1,7 @@
 //! Paginated source file viewer.
 
 use plato_core::device::CURRENT_DEVICE;
-use plato_core::font::{Fonts, font_from_style};
+use plato_core::font::{Fonts, font_from_style, Family, Variant};
 use plato_core::geom::{Rectangle, CycleDir, Dir};
 use plato_core::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -11,8 +11,45 @@ use plato_core::context::Context;
 use plato_core::{pt, rect};
 
 use super::bars::{self, boxed};
+use super::highlight::{Highlighter, Span, face_at};
 use super::textpage::{CodeGrid, VisualRow, code_style, wrap_line, paginate,
                       DEFAULT_FONT_SIZE_INDEX, CODE_FONT_SIZES};
+
+/// Draws one visual row's text, switching face at each highlight span.
+/// `char_offset` is the row's start within its logical line, so wrapped
+/// continuations pick up the right spans.
+pub fn draw_code_text(fb: &mut dyn Framebuffer, fonts: &mut Fonts, grid: &CodeGrid,
+                      size: u32, text: &str, spans: &[Span], char_offset: usize,
+                      column: usize, baseline: i32) {
+    let dpi = CURRENT_DEVICE.dpi;
+
+    if spans.is_empty() {
+        let style = plato_core::font::Style::new(Family::Monospace, Variant::REGULAR, size);
+        let font = font_from_style(fonts, &style, dpi);
+        let plan = font.plan(text, None, None);
+        font.render(fb, BLACK, &plan, pt!(grid.x_for_column(column), baseline));
+        return;
+    }
+
+    // Group consecutive characters sharing a face into one run, so each run
+    // is a single shaping and draw call.
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let face = face_at(spans, char_offset + index);
+        let mut end = index + 1;
+        while end < chars.len() && face_at(spans, char_offset + end) == face {
+            end += 1;
+        }
+        let run: String = chars[index..end].iter().collect();
+        let style = plato_core::font::Style::new(Family::Monospace, face.variant, size);
+        let font = font_from_style(fonts, &style, dpi);
+        let plan = font.plan(&run, None, None);
+        font.render(fb, face.color, &plan,
+                    pt!(grid.x_for_column(column + index), baseline));
+        index = end;
+    }
+}
 
 /// Columns reserved for the line-number gutter, including its trailing space.
 fn gutter_width(line_count: usize) -> usize {
@@ -28,6 +65,9 @@ pub struct FileView {
     rev: String,
     path: String,
     lines: Vec<String>,
+    /// Highlight spans per logical line; empty when the file has no known
+    /// syntax, in which case everything draws in the plain face.
+    spans: Vec<Vec<Span>>,
     rows: Vec<VisualRow>,
     pages: Vec<std::ops::Range<usize>>,
     page: usize,
@@ -45,6 +85,14 @@ impl FileView {
 
         let lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
 
+        // Highlighting is line-stateful, so the whole file is parsed in order
+        // once, up front, rather than per page.
+        let spans = match Highlighter::for_path(&path) {
+            Some(mut highlighter) =>
+                lines.iter().map(|line| highlighter.highlight_line(line)).collect(),
+            None => Vec::new(),
+        };
+
         rq.add(RenderData::new(id, rect, UpdateMode::Full));
 
         let mut view = FileView {
@@ -55,6 +103,7 @@ impl FileView {
             rev,
             path,
             lines,
+            spans,
             rows: Vec::new(),
             pages: vec![0..0],
             page: 0,
@@ -172,9 +221,9 @@ impl View for FileView {
                 font.render(fb, GRAY07, &plan, pt!(x, baseline));
             }
 
-            let font = font_from_style(fonts, &style, dpi);
-            let plan = font.plan(&row.text, None, None);
-            font.render(fb, BLACK, &plan, pt!(grid.x_for_column(gutter + row.indent), baseline));
+            draw_code_text(fb, fonts, &grid, style.size, &row.text,
+                           self.spans.get(row.line).map(Vec::as_slice).unwrap_or(&[]),
+                           row.char_offset, gutter + row.indent, baseline);
         }
 
         let status = format!("{} lines", self.lines.len());

@@ -82,6 +82,9 @@ pub struct VisualRow {
     /// False for the continuation rows of a wrapped line, so callers can skip
     /// repeating a line number or a change marker.
     pub is_first: bool,
+    /// Where this row starts within its logical line, in characters, so
+    /// callers can line it up with per-character data such as highlighting.
+    pub char_offset: usize,
 }
 
 /// Wraps one logical line into visual rows. Returns a single empty row for an
@@ -89,10 +92,12 @@ pub struct VisualRow {
 pub fn wrap_line(line: usize, text: &str, columns: usize) -> Vec<VisualRow> {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
-        return vec![VisualRow { line, text: String::new(), indent: 0, is_first: true }];
+        return vec![VisualRow { line, text: String::new(), indent: 0, is_first: true,
+                                char_offset: 0 }];
     }
     if chars.len() <= columns {
-        return vec![VisualRow { line, text: text.to_string(), indent: 0, is_first: true }];
+        return vec![VisualRow { line, text: text.to_string(), indent: 0, is_first: true,
+                                char_offset: 0 }];
     }
 
     let mut rows = Vec::new();
@@ -108,6 +113,7 @@ pub fn wrap_line(line: usize, text: &str, columns: usize) -> Vec<VisualRow> {
             text: chars[start..end].iter().collect(),
             indent,
             is_first,
+            char_offset: start,
         });
         start = end;
         is_first = false;
@@ -171,6 +177,13 @@ mod tests {
         // No character is lost or duplicated.
         let joined: String = rows.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(joined, text);
+
+        // Offsets point at where each row starts in the logical line.
+        let mut expected = 0;
+        for row in &rows {
+            assert_eq!(row.char_offset, expected);
+            expected += row.text.chars().count();
+        }
     }
 
     #[test]
@@ -193,7 +206,7 @@ mod tests {
     #[test]
     fn pagination_covers_every_row_exactly_once() {
         let rows: Vec<VisualRow> = (0..25).map(|i| VisualRow {
-            line: i, text: String::new(), indent: 0, is_first: true,
+            line: i, text: String::new(), indent: 0, is_first: true, char_offset: 0,
         }).collect();
 
         let pages = paginate(&rows, 10);
