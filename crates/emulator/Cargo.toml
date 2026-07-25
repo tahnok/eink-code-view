@@ -1,0 +1,14 @@
+[package]
+name = "emulator"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[[bin]]
+name = "codeview-emulator"
+path = "src/main.rs"
+
+[dependencies]
+plato-core = { path = "../core" }
+codeview = { path = "../codeview" }
+sdl2 = "0.38.0"

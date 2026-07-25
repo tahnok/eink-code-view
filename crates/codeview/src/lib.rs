@@ -1,0 +1,3 @@
+pub mod views;
+
+pub const APP_NAME: &str = "Code View";
