@@ -27,6 +27,18 @@ E-ink has no color, so added and removed lines are marked by a gutter sign
 *and* a background shade, and syntax highlighting uses gray levels with bold
 and italic rather than hue.
 
+## Screenshots
+
+Captured from the emulator at the Elipsa 2E's resolution (1404×1872, 227 dpi).
+
+| Unified diff | Side-by-side diff |
+| --- | --- |
+| ![Unified diff](docs/screenshots/diff-unified.png) | ![Side-by-side diff](docs/screenshots/diff-side-by-side.png) |
+
+| File view | Changed files |
+| --- | --- |
+| ![File view](docs/screenshots/file-view.png) | ![Changed files](docs/screenshots/changed-files.png) |
+
 ### Reading gestures
 
 | Gesture | Effect |
