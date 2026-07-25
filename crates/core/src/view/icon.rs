@@ -26,7 +26,8 @@ lazy_static! {
                      "close",  "check_mark-small", "check_mark", "check_mark-large", "bullet",
                      "arrow-left", "arrow-right", "angle-down", "angle-up", "crop", "toc", "font_family",
                      "font_size", "line_height", "align-justify", "align-left", "align-right",
-                     "align-center", "margin", "plug", "cover", "enclosed_menu", "contrast", "gray"].iter().cloned() {
+                     "align-center", "margin", "plug", "cover", "enclosed_menu", "contrast", "gray",
+                     "plus"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", name));
             let pixmap = svg_pixmap(&path, scale)
                 .unwrap_or_else(|| panic!("Can't render {}.", path.display()));
@@ -148,7 +149,11 @@ impl View for Icon {
             TEXT_NORMAL
         };
 
-        let pixmap = ICONS_PIXMAPS.get(&self.name[..]).unwrap();
+        // A missing icon leaves a blank slot rather than taking down the app.
+        let Some(pixmap) = ICONS_PIXMAPS.get(&self.name[..]) else {
+            eprintln!("No such icon: {}.", self.name);
+            return;
+        };
         let dx = self.align.offset(pixmap.width as i32, self.rect.width() as i32);
         let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
         let pt = self.rect.min + pt!(dx, dy);

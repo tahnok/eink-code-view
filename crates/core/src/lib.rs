@@ -1,6 +1,6 @@
 #[macro_use] pub mod geom;
 
-mod unit;
+pub mod unit;
 pub mod color;
 pub mod device;
 pub mod framebuffer;

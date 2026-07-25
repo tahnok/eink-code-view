@@ -40,11 +40,51 @@ use plato_core::context::Context;
 use plato_core::pt;
 use plato_core::png;
 use codeview::views::home::Home;
+use codeview::app::{self, Store, Transition};
+use codeview::nav::NavEvent;
 use codeview::APP_NAME;
 
 const DEFAULT_ROTATION: i8 = 1;
 
 const CLOCK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+
+/// One step of the headless verification script (`CODEVIEW_SCRIPT`).
+enum ScriptStep {
+    Tap(i32, i32),
+    Shot(String),
+    /// Let the event loop run one iteration, so a transition can settle.
+    Settle,
+}
+
+/// Timestamps for synthesized touches; the gesture recognizer needs them to
+/// advance so consecutive taps aren't merged into a double tap.
+fn script_time() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CLOCK: AtomicU64 = AtomicU64::new(0);
+    CLOCK.fetch_add(500, Ordering::Relaxed) as f64 / 1000.0
+}
+
+/// Parses `tap:X,Y|shot:name.png|settle` into steps.
+fn parse_script(text: &str) -> Vec<ScriptStep> {
+    let mut steps = Vec::new();
+    for part in text.split('|') {
+        let part = part.trim();
+        if let Some(coords) = part.strip_prefix("tap:") {
+            if let Some((x, y)) = coords.split_once(',') {
+                if let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) {
+                    steps.push(ScriptStep::Tap(x, y));
+                    // Taps need a few iterations to become a screen change.
+                    steps.extend((0..6).map(|_| ScriptStep::Settle));
+                }
+            }
+        } else if let Some(name) = part.strip_prefix("shot:") {
+            steps.push(ScriptStep::Shot(name.to_string()));
+        } else if part == "settle" {
+            steps.extend((0..6).map(|_| ScriptStep::Settle));
+        }
+    }
+    steps
+}
 
 pub fn build_context(fb: Box<dyn Framebuffer>) -> Result<Context, Error> {
     let path = Path::new(SETTINGS_PATH);
@@ -260,10 +300,15 @@ fn main() -> Result<(), Error> {
         }
     });
 
+    let root = std::env::var("CODEVIEW_ROOT").unwrap_or_else(|_| ".".to_string());
+    let mut store = Store::load(&root)?;
+
+    let (nav_tx, nav_rx) = mpsc::channel::<NavEvent>();
+
     let mut history: Vec<Box<dyn View>> = Vec::new();
     let mut rq = RenderQueue::new();
-    let mut view: Box<dyn View> = Box::new(Home::new(context.fb.rect(), &tx,
-                                                     &mut rq, &mut context));
+    let mut view: Box<dyn View> = Box::new(app::home(context.fb.rect(), &store,
+                                                     &nav_tx, &mut rq));
 
     let mut updating = Vec::new();
 
@@ -282,6 +327,9 @@ fn main() -> Result<(), Error> {
                                                         context.fb.rect().height());
 
     let mut bus = VecDeque::with_capacity(4);
+
+    let mut script = std::env::var("CODEVIEW_SCRIPT").ok()
+        .map(|text| parse_script(&text).into_iter());
 
     'outer: loop {
         let mut event_pump = sdl_context.event_pump().unwrap();
@@ -383,15 +431,7 @@ fn main() -> Result<(), Error> {
                 Event::Back => {
                     if let Some(v) = history.pop() {
                         view = v;
-                        if view.is::<Home>() {
-                            if context.display.rotation % 2 != 1 {
-                                if let Ok(dims) = context.fb.set_rotation(DEFAULT_ROTATION) {
-                                    context.display.rotation = DEFAULT_ROTATION;
-                                    context.display.dims = dims;
-                                }
-                            }
-                        }
-                        view.handle_event(&Event::Reseed, &tx, &mut bus, &mut rq, &mut context);
+                        rq.add(RenderData::new(view.id(), *view.rect(), UpdateMode::Full));
                     }
                 },
                 Event::Show(ViewId::Frontlight) => {
@@ -489,13 +529,51 @@ fn main() -> Result<(), Error> {
             }
         }
 
+        while let Ok(nav_evt) = nav_rx.try_recv() {
+            let rect = context.fb.rect();
+            match app::handle_nav(nav_evt, rect, &mut store, &nav_tx, &mut rq, &mut context) {
+                Transition::Push(mut next) => {
+                    transfer_notifications(view.as_mut(), next.as_mut(), &mut rq, &mut context);
+                    history.push(view);
+                    view = next;
+                },
+                Transition::Replace(mut next) => {
+                    transfer_notifications(view.as_mut(), next.as_mut(), &mut rq, &mut context);
+                    view = next;
+                },
+                Transition::Back => {
+                    if let Some(previous) = history.pop() {
+                        view = previous;
+                        rq.add(RenderData::new(view.id(), *view.rect(), UpdateMode::Full));
+                    }
+                },
+                Transition::Notify(message) => {
+                    let notif = Notification::new(message, &tx, &mut rq, &mut context);
+                    view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                },
+                Transition::Nothing => (),
+            }
+        }
+
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
 
-        // Headless verification hook: save a screenshot after the first
-        // rendered frame and exit.
-        if let Ok(path) = std::env::var("CODEVIEW_AUTOSCREENSHOT") {
-            context.fb.save(&path)?;
-            break 'outer;
+        // Headless verification hook: replay a scripted sequence of taps,
+        // saving a screenshot after each step.
+        if let Some(step) = script.as_mut() {
+            match step.next() {
+                Some(ScriptStep::Tap(x, y)) => {
+                    ty.send(DeviceEvent::Finger { id: 0, status: FingerStatus::Down,
+                                                  position: pt!(x, y), time: script_time() }).ok();
+                    ty.send(DeviceEvent::Finger { id: 0, status: FingerStatus::Up,
+                                                  position: pt!(x, y), time: script_time() }).ok();
+                },
+                Some(ScriptStep::Shot(name)) => {
+                    context.fb.save(&name)?;
+                    println!("saved {}", name);
+                },
+                Some(ScriptStep::Settle) => (),
+                None => break 'outer,
+            }
         }
 
         while let Some(ce) = bus.pop_front() {

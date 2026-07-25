@@ -257,6 +257,12 @@ pub struct Style {
     pub size: u32,
 }
 
+impl Style {
+    pub const fn new(family: Family, variant: Variant, size: u32) -> Style {
+        Style { family, variant, size }
+    }
+}
+
 pub fn font_from_variant(family: &mut FontFamily, variant: Variant) -> &mut Font {
     if variant.contains(Variant::ITALIC | Variant::BOLD) {
         &mut family.bold_italic
