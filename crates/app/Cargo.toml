@@ -1,0 +1,13 @@
+[package]
+name = "codeview-app"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[[bin]]
+name = "codeview"
+path = "src/main.rs"
+
+[dependencies]
+plato-core = { path = "../core" }
+codeview = { path = "../codeview" }

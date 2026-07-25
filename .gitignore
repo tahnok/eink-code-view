@@ -14,10 +14,19 @@
 /css/*-user.css
 /hyphenation-patterns
 /dictionaries
-/dist
+
 /bundle
 /plato-*.zip
 /thirdparty/*/*
 !/thirdparty/*/*kobo*
 Settings.toml
 screenshot-*.png
+
+# Cross-compiled C libraries and their sources
+/thirdparty/freetype2
+/thirdparty/harfbuzz
+/thirdparty/pkgconfig
+/libs
+/build
+/codeview.zip
+/thirdparty/*.tgz
