@@ -71,7 +71,19 @@ impl Runtime {
     fn pop(&mut self, rq: &mut RenderQueue) {
         if let Some(previous) = self.history.pop() {
             self.view = previous;
+            // A repository may have been cloned while the list sat underneath.
+            self.refresh_home(rq);
             rq.add(RenderData::new(self.view.id(), *self.view.rect(), UpdateMode::Full));
+        }
+    }
+
+    /// Rebuilds the repository list, when it is the screen on top, from what
+    /// is actually in the config and on disk.
+    fn refresh_home(&mut self, rq: &mut RenderQueue) {
+        let repos = self.store.config.repos.clone();
+        let cloned = self.store.cloned_flags();
+        if let Some(home) = self.view.downcast_mut::<Home>() {
+            home.update_entries(repos, cloned, rq);
         }
     }
 
@@ -95,11 +107,7 @@ impl Runtime {
                 Transition::Notify(message) => {
                     // The repository list may have changed underneath the
                     // home screen: added, cloned, or removed.
-                    let repos = self.store.config.repos.clone();
-                    let cloned = self.store.cloned_flags();
-                    if let Some(home) = self.view.downcast_mut::<Home>() {
-                        home.update_entries(repos, cloned, rq);
-                    }
+                    self.refresh_home(rq);
                     let notif = Notification::new(message, hub, rq, context);
                     self.view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },

@@ -144,9 +144,10 @@ fn try_handle_nav(event: NavEvent, rect: Rectangle, store: &mut Store, nav: &Nav
                   rq: &mut RenderQueue, context: &mut Context) -> Result<Transition, Error> {
     match event {
         NavEvent::OpenRepo(name) => {
+            // The first tap clones: Fetch lives on the screen below this one,
+            // so there is nowhere else to start the initial clone from.
             if !store.is_cloned(&name) {
-                return Ok(Transition::Notify(
-                    format!("{} isn't cloned yet — tap Fetch to clone it", name)));
+                store.clone_repo(&name, &AtomicBool::new(false))?;
             }
             let branch = store.branch_of(&name)?;
             let base = store.default_base_of(&name);
