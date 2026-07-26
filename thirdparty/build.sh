@@ -9,7 +9,9 @@ set -e
 
 cd "$(dirname "$0")"
 
-TRIPLE=arm-linux-gnueabihf
+source ../toolchain-env.sh
+
+TRIPLE=$KOBO_TRIPLE
 export CFLAGS="-O2 -mcpu=cortex-a9 -mfpu=neon"
 export CXXFLAGS="$CFLAGS"
 

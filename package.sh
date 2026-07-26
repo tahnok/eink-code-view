@@ -4,6 +4,8 @@
 set -e
 cd "$(dirname "$0")"
 
+source ./toolchain-env.sh
+
 TARGET=arm-unknown-linux-gnueabihf
 BIN=target/${TARGET}/release/codeview
 STAGE=build/codeview
@@ -30,7 +32,7 @@ cp dist/repos-sample.toml "$STAGE/"
 cp LICENSE-AGPLv3 "$STAGE/"
 
 # Shrink the payload: the device has limited space and no debugger.
-arm-linux-gnueabihf-strip "$STAGE/codeview" "$STAGE"/libs/*.so.*
+"${KOBO_TRIPLE}-strip" "$STAGE/codeview" "$STAGE"/libs/*.so.*
 
 cd build
 zip -qr ../codeview.zip codeview

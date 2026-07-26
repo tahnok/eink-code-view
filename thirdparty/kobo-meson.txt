@@ -1,8 +1,8 @@
 [binaries]
-c = 'arm-linux-gnueabihf-gcc'
-cpp = 'arm-linux-gnueabihf-g++'
-ar = 'arm-linux-gnueabihf-ar'
-strip = 'arm-linux-gnueabihf-strip'
+c = 'arm-kobov4-linux-gnueabihf-gcc'
+cpp = 'arm-kobov4-linux-gnueabihf-g++'
+ar = 'arm-kobov4-linux-gnueabihf-ar'
+strip = 'arm-kobov4-linux-gnueabihf-strip'
 pkg-config = 'pkg-config'
 
 [host_machine]

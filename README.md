@@ -101,16 +101,32 @@ and `keyboard-layouts` need to be reachable from it too.
 
 ### For the device
 
-Cross-compiling needs the ARM toolchain and a one-time build of FreeType and
+Cross-compiling needs a cross toolchain and a one-time build of FreeType and
 HarfBuzz for the target:
 
 ```sh
 rustup target add arm-unknown-linux-gnueabihf
-apt install gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf meson zip
+apt install meson zip
 
+./download-toolchain.sh   # installs the cross toolchain into toolchain/
 ./thirdparty/download.sh
 ./thirdparty/build.sh     # builds libfreetype/libharfbuzz into libs/
 ./package.sh              # builds the binary and writes codeview.zip
+```
+
+The distribution's `gcc-arm-linux-gnueabihf` is deliberately not used here.
+It links against the host's glibc, and the Kobo's userland is much older, so
+the result asks the device's loader for version symbols it doesn't have and
+never starts. `download-toolchain.sh` fetches
+[koxtoolchain](https://github.com/koreader/koxtoolchain)'s `kobov4` profile
+instead — gcc 14.2 against glibc 2.19, old enough for the device and new
+enough for Rust's standard library. The scripts above find it by sourcing
+`toolchain-env.sh`; do the same to run cargo against the device target by
+hand:
+
+```sh
+source ./toolchain-env.sh
+cargo build --release --target arm-unknown-linux-gnueabihf -p codeview-app
 ```
 
 Everything else is pure Rust and cross-compiles without extra setup: git
