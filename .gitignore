@@ -30,3 +30,6 @@ screenshot-*.png
 /build
 /codeview.zip
 /thirdparty/*.tgz
+
+# Cross toolchain built by koxtoolchain (gen-tc.sh kobov4)
+/toolchain

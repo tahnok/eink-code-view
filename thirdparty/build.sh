@@ -44,5 +44,8 @@ sed -e "s|^prefix=.*|prefix=${FT_DIR}|" \
 mkdir -p ../libs
 cp -P freetype2/objs/.libs/libfreetype.so* ../libs/
 cp -P harfbuzz/build/src/libharfbuzz.so ../libs/
-cp -P harfbuzz/build/src/libharfbuzz.so.[0-9]* ../libs/
+# The glob also matches Meson's private artifact directory, libharfbuzz.so.<ver>.p.
+for lib in harfbuzz/build/src/libharfbuzz.so.[0-9]* ; do
+	[ -d "$lib" ] || cp -P "$lib" ../libs/
+done
 echo "Done. Libraries are in libs/."

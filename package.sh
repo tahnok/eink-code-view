@@ -21,7 +21,9 @@ rm -rf build
 mkdir -p "$STAGE/libs"
 
 cp "$BIN" "$STAGE/"
-cp -P libs/libfreetype.so.6* libs/libharfbuzz.so.0* "$STAGE/libs/"
+# The .adds/ partition is FAT32, which can't store symlinks, so resolve them
+# here: these names are the SONAMEs the binary records in DT_NEEDED.
+cp -L libs/libfreetype.so.6 libs/libharfbuzz.so.0 "$STAGE/libs/"
 cp -R fonts icons keyboard-layouts "$STAGE/"
 cp dist/codeview.sh "$STAGE/"
 cp dist/repos-sample.toml "$STAGE/"
@@ -31,8 +33,7 @@ cp LICENSE-AGPLv3 "$STAGE/"
 arm-linux-gnueabihf-strip "$STAGE/codeview" "$STAGE"/libs/*.so.*
 
 cd build
-# -y stores symlinks as symlinks, instead of duplicating their targets.
-zip -qry ../codeview.zip codeview
+zip -qr ../codeview.zip codeview
 cd ..
 
 echo "Wrote codeview.zip ($(du -h codeview.zip | cut -f1))."
