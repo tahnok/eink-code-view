@@ -1,0 +1,2 @@
+# NickelMenu entry. Copy to .adds/nm/codeview
+menu_item :main :Code View :cmd_spawn :quiet:/mnt/onboard/.adds/codeview/codeview.sh

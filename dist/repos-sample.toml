@@ -1,0 +1,8 @@
+# Repositories to review. Edit this over USB, or add them on the device with
+# the + button. Cloning happens on first open, over Wi-Fi.
+
+[[repo]]
+name = "eink-code-view"
+url = "https://github.com/tahnok/eink-code-view.git"
+# The branch "Review changes against…" defaults to.
+default-base-branch = "main"

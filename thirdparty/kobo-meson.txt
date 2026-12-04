@@ -1,0 +1,12 @@
+[binaries]
+c = 'arm-kobov4-linux-gnueabihf-gcc'
+cpp = 'arm-kobov4-linux-gnueabihf-g++'
+ar = 'arm-kobov4-linux-gnueabihf-ar'
+strip = 'arm-kobov4-linux-gnueabihf-strip'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'arm'
+cpu = 'armv7'
+endian = 'little'

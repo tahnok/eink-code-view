@@ -1,0 +1,4 @@
+[target.arm-unknown-linux-gnueabihf]
+# Found on PATH via toolchain-env.sh, which package.sh sources. Building this
+# target by hand needs `source ./toolchain-env.sh` first.
+linker = "arm-kobov4-linux-gnueabihf-gcc"

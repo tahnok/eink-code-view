@@ -1,0 +1,35 @@
+**/*.rs.bk
+/target
+/extra
+/archives
+/resources
+/libs
+/bin
+/Settings.toml
+/.metadata.json
+/.reading-states
+/.fat32-epoch
+/.thumbnail-previews
+/.trash
+/css/*-user.css
+/hyphenation-patterns
+/dictionaries
+
+/bundle
+/plato-*.zip
+/thirdparty/*/*
+!/thirdparty/*/*kobo*
+Settings.toml
+screenshot-*.png
+
+# Cross-compiled C libraries and their sources
+/thirdparty/freetype2
+/thirdparty/harfbuzz
+/thirdparty/pkgconfig
+/libs
+/build
+/codeview.zip
+/thirdparty/*.tgz
+
+# Cross toolchain built by koxtoolchain (gen-tc.sh kobov4)
+/toolchain
